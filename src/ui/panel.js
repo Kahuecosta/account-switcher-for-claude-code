@@ -4,17 +4,13 @@
 // adds no behavior of its own. The Explorer tree stays as the plain-list alternative.
 const vscode = require('vscode');
 const crypto = require('crypto');
-const path = require('path');
 const { t, COLORS, changed } = require('../runtime');
 const accounts = require('../accounts');
 const quota = require('../quota');
-const usage = require('../usage');
-const heavy = require('../heavy');
 const identity = require('../identity');
 const env = require('../environment');
 const perChat = require('../perChat');
 const f = require('./format');
-const { formatTokens } = require('../../lib/usage');
 
 /** @typedef {import('../accounts').Account} Account */
 
@@ -75,36 +71,6 @@ function ageNote(id, at, now) {
   return quota.autoChecks() && quota.pausedUntil(id, now) ? `${age} · ${t('paused until it resets')}` : age;
 }
 
-// What used up the account's windows, by project or conversation. Null when that is off; empty when nothing
-// was recorded yet.
-/** @param {string} id */
-function usedModel(id) {
-  if (!quota.quotaOf(id) || !usage.breakdownAvailable(id)) return null;
-  const byProject = usage.breakdownMode() === 'project';
-  const used = usage.usedByOf(id);
-  if (!used) return [];
-  return /** @type {const} */ ([
-    [t('5-hour'), used.fiveHour],
-    [t('weekly'), used.sevenDay],
-  ]).flatMap(([label, u]) =>
-    u
-      ? [
-          {
-            label,
-            rows: u.rows.map((r) => ({
-              share: `${Math.round(r.pct)}%`,
-              project: r.cwd ? path.basename(r.cwd.replace(/[\\/]+$/, '').replace(/\\/g, '/')) : '?',
-              title: byProject ? '' : (r.title || r.session.slice(0, 8)).replace(/\s+/g, ' ').slice(0, 120),
-              context: r.context ? t('{0} per response', formatTokens(r.context)) : '',
-              heavy: heavy.isHeavy(r.context),
-            })),
-            others: u.others >= 0.5 ? t('others: {0}%', Math.round(u.others)) : '',
-          },
-        ]
-      : []
-  );
-}
-
 /** @param {Account} a @param {Account} cur */
 function cardModel(a, cur, now = Date.now()) {
   const q = quota.quotaOf(a.id);
@@ -143,7 +109,6 @@ function cardModel(a, cur, now = Date.now()) {
     newChat: perChat.active() && perChat.eligible(a),
     canRefresh: quota.checkable(a),
     checking: quota.isChecking(a.id),
-    used: usedModel(a.id),
   };
 }
 
@@ -173,10 +138,6 @@ function viewModel() {
       notLoggedIn: t('Not logged in'),
       refresh: t('Refresh the usage of this account'),
       refreshing: t('Checking usage...'),
-      used: t('What used it'),
-      nothing: t('Nothing recorded yet for this account'),
-      usedTitle: t('Estimate: shares of what this computer used with the account'),
-      heavy: t('Heavy conversation: /compact, or a new chat, makes your plan last longer'),
     },
   };
 }
@@ -271,15 +232,6 @@ button.icon.busy svg{animation:spin 1s linear infinite}
 .fill.crit{background:var(--vscode-charts-red)}
 .pace{font-size:.85em;color:var(--vscode-descriptionForeground);margin-top:1px}
 .pace.out{color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow))}
-details{margin-top:6px;font-size:.88em}
-summary{cursor:pointer;color:var(--vscode-descriptionForeground)}
-summary:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
-.used h4{margin:6px 0 2px;font-weight:600;font-size:1em;color:var(--vscode-descriptionForeground)}
-.use{display:grid;grid-template-columns:2.8em minmax(0,1fr);column-gap:4px;margin-top:2px}
-.use .share{font-variant-numeric:tabular-nums;text-align:right}
-.use .what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.use .ctx{grid-column:2;color:var(--vscode-descriptionForeground);font-size:.95em}
-.use .ctx.heavy{color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow))}
 .actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
 button{font:inherit;font-size:.92em;border:1px solid var(--vscode-button-border,var(--vscode-widget-border,transparent));border-radius:2px;padding:2px 8px;cursor:pointer;color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground)}
 button:hover{background:var(--vscode-button-secondaryHoverBackground)}
@@ -299,7 +251,6 @@ button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:
   const root = document.getElementById('root');
   const bannerHost = document.getElementById('banner');
   let shownBanner = null;
-  const open = new Set((vscode.getState() || {}).open || []);
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -352,38 +303,6 @@ button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:
     if (w.pace) m.append(el('div', 'pace' + (w.runsOut ? ' out' : ''), w.pace));
     return m;
   }
-  function usedSection(c, s) {
-    const d = el('details', 'used');
-    d.open = open.has(c.id);
-    const sum = el('summary', '', s.used);
-    sum.title = s.usedTitle;
-    sum.dataset.key = 'used:' + c.id;
-    d.append(sum);
-    d.addEventListener('toggle', () => {
-      if (d.open) open.add(c.id);
-      else open.delete(c.id);
-      vscode.setState({ open: Array.from(open) });
-    });
-    if (!c.used.length) d.append(el('div', 'note', s.nothing));
-    for (const w of c.used) {
-      d.append(el('h4', '', w.label));
-      for (const r of w.rows) {
-        const row = el('div', 'use');
-        const text = [r.project, r.title].filter(Boolean).join(' · ');
-        const what = el('span', 'what', text);
-        what.title = text;
-        row.append(el('span', 'share', r.share), what);
-        if (r.context) {
-          const ctx = el('span', 'ctx' + (r.heavy ? ' heavy' : ''), (r.heavy ? '⚠ ' : '') + r.context);
-          if (r.heavy) ctx.title = s.heavy;
-          row.append(ctx);
-        }
-        d.append(row);
-      }
-      if (w.others) d.append(el('div', 'note', w.others));
-    }
-    return d;
-  }
   function card(c, s) {
     const li = el('li', 'card' + (c.current ? ' current' : '') + (c.color ? ' c-' + c.color : ''));
     li.setAttribute('aria-label', c.name + (c.current ? ' (' + s.current + ')' : ''));
@@ -398,7 +317,6 @@ button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:
     if (c.limit) li.append(el('div', 'limit', c.limit));
     for (const w of c.windows) li.append(meter(w));
     for (const n of c.notes) li.append(el('div', 'note', n));
-    if (c.used) li.append(usedSection(c, s));
     const actions = el('div', 'actions');
     if (c.loggedOut) actions.append(button(s.login, 'login', c.id, { primary: true }));
     if (!c.current) {
@@ -435,7 +353,7 @@ button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:
     footer.append(button(s.add, 'add', undefined, { primary: m.cards.length < 2 }), button(s.usage, 'usage'));
     root.append(footer);
     if (focused) {
-      const again = Array.from(document.querySelectorAll('button, summary')).find((b) => b.dataset.key === focused);
+      const again = Array.from(document.querySelectorAll('button')).find((b) => b.dataset.key === focused);
       if (again) again.focus();
     }
   }

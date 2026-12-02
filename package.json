@@ -749,22 +749,6 @@
           "default": "weekly",
           "description": "%cfg.forecast%"
         },
-        "claudeAccounts.usageBreakdown": {
-          "order": 16,
-          "type": "string",
-          "enum": [
-            "off",
-            "project",
-            "conversation"
-          ],
-          "enumDescriptions": [
-            "%cfg.usageBreakdown.off%",
-            "%cfg.usageBreakdown.project%",
-            "%cfg.usageBreakdown.conversation%"
-          ],
-          "default": "off",
-          "description": "%cfg.usageBreakdown%"
-        },
         "claudeAccounts.onUsageLimit": {
           "order": 20,
           "type": "string",
@@ -804,13 +788,6 @@
           "minimum": 0,
           "default": 5,
           "markdownDescription": "%cfg.usageCheckMinutes%"
-        },
-        "claudeAccounts.heavyConversationTokens": {
-          "order": 24,
-          "type": "number",
-          "minimum": 0,
-          "default": 300000,
-          "markdownDescription": "%cfg.heavyConversationTokens%"
         },
         "claudeAccounts.shareHistory": {
           "order": 30,

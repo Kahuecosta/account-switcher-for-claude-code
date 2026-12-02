@@ -111,7 +111,6 @@ function activate(context) {
       panel.schedule();
     }
     background('usage check', () => quota.autoCheck());
-    background('sessions', usage.noteSessions);
   }, 60e3);
 
   limits.init({ select: switching.selectAccount, choose: () => commands.cmdSwitch() });
@@ -220,7 +219,6 @@ function activate(context) {
       if (e.affectsConfiguration('claudeAccounts.rules') || e.affectsConfiguration('claudeAccounts.autoApplyRepoDefault')) {
         background('auto-apply', switching.autoApply);
       }
-      if (e.affectsConfiguration('claudeAccounts.usageBreakdown')) background('usage', usage.refreshCurrentUsage);
       background('health', health.refresh);
       scheduleUpdate();
       panel.schedule();
