@@ -12,6 +12,7 @@ const handoff = require('./handoff');
 const { encodeProjectDir, limitInfo, TailReader } = require('../lib/usage');
 const { peakUsage } = require('../lib/statusline');
 const { isInside } = require('../lib/paths');
+const { sessionStartedAt } = require('../lib/sessions');
 const { clock } = require('./ui/format');
 
 /** @typedef {import('./accounts').Account} Account */
@@ -130,6 +131,20 @@ function checkQuota(account, snap) {
   ).catch((e) => rt.log.warn(`Quota threshold: ${e}`));
 }
 
+// The account whose running claude process has this conversation open. A conversation keeps its account
+// after a switch, and with shared history every account sees its log, so that need not be the window's.
+/** @param {unknown} sessionId @returns {{ account: Account, startedAt: number } | null} */
+function runningOwner(sessionId) {
+  if (typeof sessionId !== 'string') return null;
+  /** @type {{ account: Account, startedAt: number } | null} */
+  let owner = null;
+  for (const account of accounts.allAccounts()) {
+    const startedAt = sessionStartedAt(accounts.configDirOf(account), sessionId);
+    if (startedAt !== null && (!owner || startedAt > owner.startedAt)) owner = { account, startedAt };
+  }
+  return owner;
+}
+
 // Watches the selected account's session logs for usage-limit errors from this window's folders.
 function restartWatcher() {
   watcher?.dispose();
@@ -165,7 +180,10 @@ function restartWatcher() {
         const ts = Date.parse(o.timestamp);
         if (Number.isFinite(ts) && now - ts > RECENT_MS) continue;
         if (!belongsHere(o, uri.fsPath)) continue;
-        await onLimitReached(account, info, { file: uri.fsPath });
+        const owner = runningOwner(o.sessionId);
+        // From before that process started: it came along with the conversation from another account.
+        if (owner && Number.isFinite(ts) && ts < owner.startedAt) continue;
+        await onLimitReached(owner ? owner.account : account, info, { file: uri.fsPath });
         break;
       }
     } catch (e) {
