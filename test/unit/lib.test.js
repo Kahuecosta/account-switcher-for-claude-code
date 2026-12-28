@@ -20,7 +20,7 @@ const { slugify, initials, isSingleEmoji, maskEmail } = require('../../lib/names
 const { findRepo, parseRemotes, pickRemote, repoInfo } = require('../../lib/git');
 const { samePath, isInside, tildify } = require('../../lib/paths');
 const { withLock } = require('../../lib/lock');
-const { panelSessions } = require('../../lib/sessions');
+const { panelSessions, sessionStartedAt } = require('../../lib/sessions');
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cas-lib-')));
 const write = (p, c) => {
@@ -292,4 +292,20 @@ test('panelSessions: live Claude Code panel sessions of the given folders only',
   assert.deepStrictEqual(panelSessions(dir, { folders: [proj], since: now - 1000, alive }).sort(), [1]);
   assert.deepStrictEqual(panelSessions(dir, { alive }).sort(), [1, 3, 4], 'no folder or time filter');
   assert.deepStrictEqual(panelSessions(path.join(dir, 'missing')), []);
+});
+
+test('sessionStartedAt: the latest live process that has the conversation open', () => {
+  const dir = tmp();
+  const s = (/** @type {number} */ pid, /** @type {any} */ o) =>
+    write(path.join(dir, 'sessions', `${pid}.json`), JSON.stringify({ pid, ...o }));
+  s(1, { sessionId: 'x', startedAt: 100 });
+  s(2, { sessionId: 'x', startedAt: 200 });
+  s(3, { sessionId: 'x', startedAt: 300 }); // dead process
+  s(4, { sessionId: 'y', startedAt: 400 });
+  s(5, { sessionId: 'x' }); // no start time
+  write(path.join(dir, 'sessions', '6.json'), '{ not json');
+  const alive = (/** @type {number} */ pid) => pid !== 3;
+  assert.strictEqual(sessionStartedAt(dir, 'x', alive), 200);
+  assert.strictEqual(sessionStartedAt(dir, 'z', alive), null);
+  assert.strictEqual(sessionStartedAt(path.join(dir, 'missing'), 'x'), null);
 });
