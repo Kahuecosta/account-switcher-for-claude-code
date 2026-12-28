@@ -20,10 +20,16 @@ const SIGNATURE = 'CLAUDE_CONFIG_DIR changed in the claudeCode.environmentVariab
 const SID = 'a1b2c3d4-1111-4222-8333-444455556666';
 
 // A Claude Code extension on disk, with or without the code that follows CLAUDE_CONFIG_DIR changes.
-function official({ version, supports, active = true }) {
+// loader: "main" is a small start.js that runs extension.js, as in Claude Code 2.1.358.
+function official({ version, supports, active = true, loader = false }) {
   const p = path.join(home, `official-${version}`);
   write(path.join(p, 'extension.js'), `// minified\n${supports ? `log("${SIGNATURE}; refreshing every webview")` : 'nothing'}\n`);
-  env.extensions['anthropic.claude-code'] = { isActive: active, packageJSON: { version, main: './extension.js' }, extensionPath: p };
+  env.extensions['anthropic.claude-code'] = {
+    isActive: active,
+    packageJSON: { version, main: loader ? './start.js' : './extension.js' },
+    extensionPath: p,
+  };
+  if (loader) write(path.join(p, 'start.js'), 'require("./extension.js");\n');
 }
 
 // Every write to claudeCode.environmentVariables, in order.
@@ -93,6 +99,16 @@ test('switching: done without a reload, and claudeCode.environmentVariables ends
     'the user entries stay meanwhile'
   );
   assert.ok(messages.some((m) => /New chats use it now; conversations already open keep their account/.test(m.text)));
+});
+
+test('a build whose main is a small loader is recognized by the code the loader runs', async () => {
+  const live = env.load('live');
+  const before = env.extensions['anthropic.claude-code'];
+  official({ version: '2.1.358', supports: true, loader: true });
+  assert.strictEqual(await live.officialSupports(), true);
+  official({ version: '2.1.358-without', supports: false, loader: true });
+  assert.strictEqual(await live.officialSupports(), false);
+  env.extensions['anthropic.claude-code'] = before;
 });
 
 test('switching: the setting is restored in its own format, or removed when it was not set', async () => {

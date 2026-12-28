@@ -39,6 +39,9 @@ async function officialSupports() {
     // "main" may name the file with or without its extension (.js, .cjs, .mjs).
     const file = fs.existsSync(main) ? main : `${main}.js`;
     found = (await fs.promises.readFile(file, 'utf8')).includes(SIGNATURE);
+    // Newer builds have a small loader as "main" (start.js), which runs the extension.js next to it.
+    const bundle = path.join(path.dirname(file), 'extension.js');
+    if (!found && file !== bundle && fs.existsSync(bundle)) found = (await fs.promises.readFile(bundle, 'utf8')).includes(SIGNATURE);
   } catch (e) {
     // Not remembered: a passing error (a busy file system) must not rule it out until the next reload.
     rt.log.warn(`Reading the Claude Code extension: ${e}`);
